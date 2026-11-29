@@ -39,10 +39,10 @@
     "fast-wrap-ansi-prod": "npm:fast-wrap-ansi@*",
     "picocolors": "^1.1.1",
     "prettier": "^3.10.1",
-    "tinybench": "^6.2.3",
+    "tinybench": "^6.2.4",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
-    "typescript-eslint": "^8.72.2",
-    "vitest": "^5.1.0",
+    "typescript-eslint": "^8.73.0",
+    "vitest": "^5.1.1",
     "wrap-ansi": "^10.0.2"
   },
   "dependencies": {
