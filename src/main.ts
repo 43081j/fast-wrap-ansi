@@ -10,7 +10,7 @@ const ANSI_OSC = ']';
 const ANSI_SGR_TERMINATOR = 'm';
 const ANSI_ESCAPE_LINK = `${ANSI_OSC}8;;`;
 const GROUP_REGEX = new RegExp(
-  `(?:\\${ANSI_CSI}(?<code>\\d+)m|\\${ANSI_ESCAPE_LINK}(?<uri>.*)${ANSI_ESCAPE_BELL})`,
+  `(?:\\${ANSI_CSI}(?<code>\\d+)m|\\${ANSI_ESCAPE_LINK}(?<uri>[^${ANSI_ESCAPE_BELL}]*)${ANSI_ESCAPE_BELL})`,
   'y'
 );
 
@@ -231,6 +231,11 @@ const exec = (
         escapeCode = code === END_CODE ? undefined : code;
       } else if (groups?.uri !== undefined) {
         escapeUrl = groups.uri.length === 0 ? undefined : groups.uri;
+      }
+
+      if (groupsResult) {
+        returnValue += groupsResult[0];
+        i += groupsResult[0].length;
       }
     }
 
