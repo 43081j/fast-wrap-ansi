@@ -13,6 +13,7 @@ const GROUP_REGEX = new RegExp(
   `(?:\\${ANSI_CSI}(?<code>\\d+)m|\\${ANSI_ESCAPE_LINK}(?<uri>[^${ANSI_ESCAPE_BELL}]*)${ANSI_ESCAPE_BELL})`,
   'y'
 );
+const ESC_REGEX = new RegExp(`[${ESC}${CSI}\n]`, 'g');
 
 const getClosingCode = (openingCode: number): number | undefined => {
   if (openingCode >= 30 && openingCode <= 37) return 39;
@@ -129,8 +130,8 @@ const exec = (
   }
 
   let returnValue = '';
-  let escapeCode;
-  let escapeUrl;
+  let escapeCode: number | undefined;
+  let escapeUrl: string | undefined;
 
   const words = string.split(' ');
   let rows = [''];
@@ -204,27 +205,69 @@ const exec = (
   }
 
   const preString = rows.join('\n');
-  let inSurrogate = false;
+  const length = preString.length;
 
-  for (let i = 0; i < preString.length; i++) {
-    const character = preString[i];
-
-    returnValue += character;
-
-    if (!inSurrogate) {
-      inSurrogate = character >= '\ud800' && character <= '\udbff';
-      if (inSurrogate) {
-        continue;
-      }
-    } else {
-      inSurrogate = false;
+  const close = () => {
+    if (escapeUrl) {
+      returnValue += wrapAnsiHyperlink('');
     }
 
-    if (character === ESC || character === CSI) {
-      GROUP_REGEX.lastIndex = i + 1;
-      const groupsResult = GROUP_REGEX.exec(preString);
+    const closingCode = escapeCode ? getClosingCode(escapeCode) : undefined;
+    if (escapeCode && closingCode) {
+      returnValue += wrapAnsiCode(closingCode);
+    }
+  };
 
-      const groups = groupsResult?.groups;
+  const reopen = () => {
+    if (escapeCode && getClosingCode(escapeCode)) {
+      returnValue += wrapAnsiCode(escapeCode);
+    }
+
+    if (escapeUrl) {
+      returnValue += wrapAnsiHyperlink(escapeUrl);
+    }
+  };
+
+  let i = 0;
+  while (i < length) {
+    ESC_REGEX.lastIndex = i;
+    const special = ESC_REGEX.exec(preString);
+
+    if (special === null) {
+      returnValue += preString.slice(i);
+      break;
+    }
+
+    const index = special.index;
+
+    if (index > i) {
+      returnValue += preString.slice(i, index);
+      if (preString[index] === '\n') {
+        close();
+      }
+    }
+
+    const character = preString[index];
+    returnValue += character;
+
+    if (character === '\n') {
+      if (preString[index + 1] === '\n') {
+        close();
+      } else {
+        reopen();
+      }
+
+      i = index + 1;
+      continue;
+    }
+
+    // ESC or CSI
+    let end = index;
+    GROUP_REGEX.lastIndex = index + 1;
+    const groupsResult = GROUP_REGEX.exec(preString);
+
+    if (groupsResult) {
+      const groups = groupsResult.groups;
 
       if (groups?.code !== undefined) {
         const code = Number.parseFloat(groups.code);
@@ -233,30 +276,15 @@ const exec = (
         escapeUrl = groups.uri.length === 0 ? undefined : groups.uri;
       }
 
-      if (groupsResult) {
-        returnValue += groupsResult[0];
-        i += groupsResult[0].length;
-      }
+      returnValue += groupsResult[0];
+      end += groupsResult[0].length;
     }
 
-    if (preString[i + 1] === '\n') {
-      if (escapeUrl) {
-        returnValue += wrapAnsiHyperlink('');
-      }
-
-      const closingCode = escapeCode ? getClosingCode(escapeCode) : undefined;
-      if (escapeCode && closingCode) {
-        returnValue += wrapAnsiCode(closingCode);
-      }
-    } else if (character === '\n') {
-      if (escapeCode && getClosingCode(escapeCode)) {
-        returnValue += wrapAnsiCode(escapeCode);
-      }
-
-      if (escapeUrl) {
-        returnValue += wrapAnsiHyperlink(escapeUrl);
-      }
+    if (preString[end + 1] === '\n') {
+      close();
     }
+
+    i = end + 1;
   }
 
   return returnValue;
