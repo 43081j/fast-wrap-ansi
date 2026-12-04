@@ -12,11 +12,11 @@ const fixture =
   'The quick brown ' +
   styleText('red', 'fox jumped over ') +
   'the lazy ' +
-  styleText('green', 'dog and then ran away with the unicorn.');
-const fixture2 = '12345678\n901234567890';
-const fixture3 = '12345678\n901234567890 12345';
-const fixture4 = '12345678\n';
-const fixture5 = '12345678\n ';
+  styleText('green', 'dog and then ran away with the standard horse.');
+const twoLines = '12345678\n901234567890';
+const twoLinesAndWord = '12345678\n901234567890 12345';
+const trailingNewline = '12345678\n';
+const trailingNewlineSpace = '12345678\n ';
 
 const hasAnsi = (str: string): boolean => stripVTControlCharacters(str) !== str;
 
@@ -25,7 +25,7 @@ test('wraps string at 20 characters', () => {
 
   assert.equal(
     result,
-    'The quick brown \u001B[31mfox\u001B[39m\n\u001B[31mjumped over \u001B[39mthe lazy\n\u001B[32mdog and then ran\u001B[39m\n\u001B[32maway with the\u001B[39m\n\u001B[32municorn.\u001B[39m'
+    'The quick brown \u001B[31mfox\u001B[39m\n\u001B[31mjumped over \u001B[39mthe lazy\n\u001B[32mdog and then ran\u001B[39m\n\u001B[32maway with the\u001B[39m\n\u001B[32mstandard horse.\u001B[39m'
   );
   assert.ok(
     stripVTControlCharacters(result)
@@ -39,7 +39,7 @@ test('wraps string at 30 characters', () => {
 
   assert.equal(
     result,
-    'The quick brown \u001B[31mfox jumped\u001B[39m\n\u001B[31mover \u001B[39mthe lazy \u001B[32mdog and then ran\u001B[39m\n\u001B[32maway with the unicorn.\u001B[39m'
+    'The quick brown \u001B[31mfox jumped\u001B[39m\n\u001B[31mover \u001B[39mthe lazy \u001B[32mdog and then ran\u001B[39m\n\u001B[32maway with the standard horse.\u001B[39m'
   );
   assert.ok(
     stripVTControlCharacters(result)
@@ -53,7 +53,7 @@ test('does not break strings longer than "cols" characters', () => {
 
   assert.equal(
     result,
-    'The\nquick\nbrown\n\u001B[31mfox\u001B[39m\n\u001B[31mjumped\u001B[39m\n\u001B[31mover\u001B[39m\n\u001B[31m\u001B[39mthe\nlazy\n\u001B[32mdog\u001B[39m\n\u001B[32mand\u001B[39m\n\u001B[32mthen\u001B[39m\n\u001B[32mran\u001B[39m\n\u001B[32maway\u001B[39m\n\u001B[32mwith\u001B[39m\n\u001B[32mthe\u001B[39m\n\u001B[32municorn.\u001B[39m'
+    'The\nquick\nbrown\n\u001B[31mfox\u001B[39m\n\u001B[31mjumped\u001B[39m\n\u001B[31mover\u001B[39m\n\u001B[31m\u001B[39mthe\nlazy\n\u001B[32mdog\u001B[39m\n\u001B[32mand\u001B[39m\n\u001B[32mthen\u001B[39m\n\u001B[32mran\u001B[39m\n\u001B[32maway\u001B[39m\n\u001B[32mwith\u001B[39m\n\u001B[32mthe\u001B[39m\n\u001B[32mstandard\u001B[39m\n\u001B[32mhorse.\u001B[39m'
   );
   assert.ok(
     stripVTControlCharacters(result)
@@ -79,14 +79,12 @@ test('does not prepend newline if first string is greater than "cols"', () => {
   assert.equal(result.split('\n').length, 1);
 });
 
-// When "hard" is true
-
 test('breaks strings longer than "cols" characters', () => {
   const result = wrapAnsi(fixture, 5, {hard: true});
 
   assert.equal(
     result,
-    'The\nquick\nbrown\n\u001B[31mfox j\u001B[39m\n\u001B[31mumped\u001B[39m\n\u001B[31mover\u001B[39m\n\u001B[31m\u001B[39mthe\nlazy\n\u001B[32mdog\u001B[39m\n\u001B[32mand\u001B[39m\n\u001B[32mthen\u001B[39m\n\u001B[32mran\u001B[39m\n\u001B[32maway\u001B[39m\n\u001B[32mwith\u001B[39m\n\u001B[32mthe\u001B[39m\n\u001B[32munico\u001B[39m\n\u001B[32mrn.\u001B[39m'
+    'The\nquick\nbrown\n\u001B[31mfox j\u001B[39m\n\u001B[31mumped\u001B[39m\n\u001B[31mover\u001B[39m\n\u001B[31m\u001B[39mthe\nlazy\n\u001B[32mdog\u001B[39m\n\u001B[32mand\u001B[39m\n\u001B[32mthen\u001B[39m\n\u001B[32mran\u001B[39m\n\u001B[32maway\u001B[39m\n\u001B[32mwith\u001B[39m\n\u001B[32mthe\u001B[39m\n\u001B[32mstand\u001B[39m\n\u001B[32mard h\u001B[39m\n\u001B[32morse.\u001B[39m'
   );
   assert.ok(
     stripVTControlCharacters(result)
@@ -113,46 +111,49 @@ test('does not prepend newline if first word is split', () => {
 
 test('takes into account line returns inside input', () => {
   assert.equal(
-    wrapAnsi(fixture2, 10, {hard: true}),
+    wrapAnsi(twoLines, 10, {hard: true}),
     '12345678\n9012345678\n90'
   );
 });
 
 test('word wrapping', () => {
-  assert.equal(wrapAnsi(fixture3, 15), '12345678\n901234567890\n12345');
+  assert.equal(wrapAnsi(twoLinesAndWord, 15), '12345678\n901234567890\n12345');
 });
 
 test('no word-wrapping', () => {
-  const result = wrapAnsi(fixture3, 15, {wordWrap: false});
+  const result = wrapAnsi(twoLinesAndWord, 15, {wordWrap: false});
   assert.equal(result, '12345678\n901234567890 12\n345');
 
-  const result2 = wrapAnsi(fixture3, 5, {wordWrap: false});
+  const result2 = wrapAnsi(twoLinesAndWord, 5, {wordWrap: false});
   assert.equal(result2, '12345\n678\n90123\n45678\n90 12\n345');
 
-  const rsult3 = wrapAnsi(fixture5, 5, {wordWrap: false});
-  assert.equal(rsult3, '12345\n678\n');
+  const result3 = wrapAnsi(trailingNewlineSpace, 5, {wordWrap: false});
+  assert.equal(result3, '12345\n678\n');
 
   const result4 = wrapAnsi(fixture, 5, {wordWrap: false});
   assert.equal(
     result4,
-    'The q\nuick\nbrown\n\u001B[31mfox j\u001B[39m\n\u001B[31mumped\u001B[39m\n\u001B[31mover\u001B[39m\n\u001B[31m\u001B[39mthe l\nazy \u001B[32md\u001B[39m\n\u001B[32mog an\u001B[39m\n\u001B[32md the\u001B[39m\n\u001B[32mn ran\u001B[39m\n\u001B[32maway\u001B[39m\n\u001B[32mwith\u001B[39m\n\u001B[32mthe u\u001B[39m\n\u001B[32mnicor\u001B[39m\n\u001B[32mn.\u001B[39m'
+    'The q\nuick\nbrown\n\u001B[31mfox j\u001B[39m\n\u001B[31mumped\u001B[39m\n\u001B[31mover\u001B[39m\n\u001B[31m\u001B[39mthe l\nazy \u001B[32md\u001B[39m\n\u001B[32mog an\u001B[39m\n\u001B[32md the\u001B[39m\n\u001B[32mn ran\u001B[39m\n\u001B[32maway\u001B[39m\n\u001B[32mwith\u001B[39m\n\u001B[32mthe s\u001B[39m\n\u001B[32mtanda\u001B[39m\n\u001B[32mrd ho\u001B[39m\n\u001B[32mrse.\u001B[39m'
   );
 });
 
 test('no word-wrapping and no trimming', () => {
-  const result = wrapAnsi(fixture3, 13, {wordWrap: false, trim: false});
+  const result = wrapAnsi(twoLinesAndWord, 13, {wordWrap: false, trim: false});
   assert.equal(result, '12345678\n901234567890 \n12345');
 
-  const result2 = wrapAnsi(fixture4, 5, {wordWrap: false, trim: false});
+  const result2 = wrapAnsi(trailingNewline, 5, {wordWrap: false, trim: false});
   assert.equal(result2, '12345\n678\n');
 
-  const result3 = wrapAnsi(fixture5, 5, {wordWrap: false, trim: false});
+  const result3 = wrapAnsi(trailingNewlineSpace, 5, {
+    wordWrap: false,
+    trim: false
+  });
   assert.equal(result3, '12345\n678\n ');
 
   const result4 = wrapAnsi(fixture, 5, {wordWrap: false, trim: false});
   assert.equal(
     result4,
-    'The q\nuick \nbrown\n \u001B[31mfox \u001B[39m\n[31mjumpe[39m\n[31md ove[39m\n[31mr \u001B[39mthe\n lazy\n \u001B[32mdog \u001B[39m\n[32mand t[39m\n[32mhen r[39m\n[32man aw[39m\n[32may wi[39m\n[32mth th[39m\n[32me uni[39m\n[32mcorn.\u001B[39m'
+    'The q\nuick \nbrown\n \u001B[31mfox \u001B[39m\n\u001B[31mjumpe\u001B[39m\n\u001B[31md ove\u001B[39m\n\u001B[31mr \u001B[39mthe\n lazy\n \u001B[32mdog \u001B[39m\n\u001B[32mand t\u001B[39m\n\u001B[32mhen r\u001B[39m\n\u001B[32man aw\u001B[39m\n\u001B[32may wi\u001B[39m\n\u001B[32mth th\u001B[39m\n\u001B[32me sta\u001B[39m\n\u001B[32mndard\u001B[39m\n\u001B[32m hors\u001B[39m\n\u001B[32me.\u001B[39m'
   );
 });
 
@@ -171,12 +172,12 @@ test('supports unicode surrogate pairs', () => {
   );
 });
 
-test('#23, properly wraps whitespace with no trimming', () => {
+test('wraps whitespace-only input with no trimming', () => {
   assert.equal(wrapAnsi('   ', 2, {trim: false}), '  \n ');
   assert.equal(wrapAnsi('   ', 2, {trim: false, hard: true}), '  \n ');
 });
 
-test('#24, trims leading and trailing whitespace only on actual wrapped lines and only with trimming', () => {
+test('trims leading and trailing whitespace only when trimming', () => {
   assert.equal(wrapAnsi('   foo   bar   ', 3), 'foo\nbar');
   assert.equal(wrapAnsi('   foo   bar   ', 6), 'foo\nbar');
   assert.equal(wrapAnsi('   foo   bar   ', 42), 'foo   bar');
@@ -186,7 +187,7 @@ test('#24, trims leading and trailing whitespace only on actual wrapped lines an
   );
 });
 
-test('#24, trims leading and trailing whitespace inside a color block only on actual wrapped lines and only with trimming', () => {
+test('trims leading and trailing whitespace inside a color block only when trimming', () => {
   assert.equal(
     wrapAnsi(styleText('blue', '   foo   bar   '), 6),
     `${styleText('blue', 'foo')}\n${styleText('blue', 'bar')}`
@@ -201,7 +202,7 @@ test('#24, trims leading and trailing whitespace inside a color block only on ac
   );
 });
 
-test('#25, properly wraps whitespace between words with no trimming', () => {
+test('wraps whitespace between words with and without trimming', () => {
   assert.equal(wrapAnsi('foo bar', 3), 'foo\nbar');
   assert.equal(wrapAnsi('foo bar', 3, {hard: true}), 'foo\nbar');
   assert.equal(wrapAnsi('foo bar', 3, {trim: false}), 'foo\n \nbar');
@@ -211,12 +212,12 @@ test('#25, properly wraps whitespace between words with no trimming', () => {
   );
 });
 
-test('#26, does not multiplicate leading spaces with no trimming', () => {
+test('does not duplicate leading spaces with no trimming', () => {
   assert.equal(wrapAnsi(' a ', 10, {trim: false}), ' a ');
   assert.equal(wrapAnsi('   a ', 10, {trim: false}), '   a ');
 });
 
-test('#27, does not remove spaces in line with ansi escapes when no trimming', () => {
+test('preserves spaces around ansi escapes with no trimming', () => {
   assert.equal(
     wrapAnsi(styleText('bgGreen', ` ${styleText('black', 'OK')} `), 100, {
       trim: false
@@ -235,25 +236,25 @@ test('#27, does not remove spaces in line with ansi escapes when no trimming', (
   );
 });
 
-test('#35, wraps hyperlinks, preserving clickability in supporting terminals', () => {
+test('wraps hyperlinks, preserving them on each line', () => {
   const result1 = wrapAnsi(
-    'Check out \u001B]8;;https://www.example.com\u0007my website\u001B]8;;\u0007, it is \u001B]8;;https://www.example.com\u0007supercalifragilisticexpialidocious\u001B]8;;\u0007.',
+    'Check out \u001B]8;;https://www.example.com\u0007my website\u001B]8;;\u0007, it is \u001B]8;;https://www.example.com\u0007averylongwordthatneedstobebrokenup\u001B]8;;\u0007.',
     16,
     {hard: true}
   );
   assert.equal(
     result1,
-    'Check out \u001B]8;;https://www.example.com\u0007my\u001B]8;;\u0007\n\u001B]8;;https://www.example.com\u0007website\u001B]8;;\u0007, it is\n\u001B]8;;https://www.example.com\u0007supercalifragili\u001B]8;;\u0007\n\u001B]8;;https://www.example.com\u0007sticexpialidocio\u001B]8;;\u0007\n\u001B]8;;https://www.example.com\u0007us\u001B]8;;\u0007.'
+    'Check out \u001B]8;;https://www.example.com\u0007my\u001B]8;;\u0007\n\u001B]8;;https://www.example.com\u0007website\u001B]8;;\u0007, it is\n\u001B]8;;https://www.example.com\u0007averylongwordtha\u001B]8;;\u0007\n\u001B]8;;https://www.example.com\u0007tneedstobebroken\u001B]8;;\u0007\n\u001B]8;;https://www.example.com\u0007up\u001B]8;;\u0007.'
   );
 
   const result2 = wrapAnsi(
-    `Check out \u001B]8;;https://www.example.com\u0007my \uD83C\uDE00 ${styleText('bgGreen', 'website')}\u001B]8;;\u0007, it ${styleText('bgRed', 'is \u001B]8;;https://www.example.com\u0007super\uD83C\uDE00califragilisticexpialidocious\u001B]8;;\u0007')}.`,
+    `Check out \u001B]8;;https://www.example.com\u0007my \uD83C\uDE00 ${styleText('bgGreen', 'website')}\u001B]8;;\u0007, it ${styleText('bgRed', 'is \u001B]8;;https://www.example.com\u0007avery\uD83C\uDE00longwordthatneedstobebrokenup\u001B]8;;\u0007')}.`,
     16,
     {hard: true}
   );
   assert.equal(
     result2,
-    'Check out \u001B]8;;https://www.example.com\u0007my 🈀\u001B]8;;\u0007\n\u001B]8;;https://www.example.com\u0007\u001B[42mwebsite\u001B[49m\u001B]8;;\u0007, it \u001B[41mis\u001B[49m\n\u001B[41m\u001B]8;;https://www.example.com\u0007super🈀califragi\u001B]8;;\u0007\u001B[49m\n\u001B[41m\u001B]8;;https://www.example.com\u0007listicexpialidoc\u001B]8;;\u0007\u001B[49m\n\u001B[41m\u001B]8;;https://www.example.com\u0007ious\u001B]8;;\u0007\u001B[49m.'
+    'Check out \u001B]8;;https://www.example.com\u0007my \uD83C\uDE00\u001B]8;;\u0007\n\u001B]8;;https://www.example.com\u0007\u001B[42mwebsite\u001B[49m\u001B]8;;\u0007, it \u001B[41mis\u001B[49m\n\u001B[41m\u001B]8;;https://www.example.com\u0007avery\uD83C\uDE00longwordt\u001B]8;;\u0007\u001B[49m\n\u001B[41m\u001B]8;;https://www.example.com\u0007hatneedstobebrok\u001B]8;;\u0007\u001B[49m\n\u001B[41m\u001B]8;;https://www.example.com\u0007enup\u001B]8;;\u0007\u001B[49m.'
   );
 });
 
@@ -268,7 +269,7 @@ test('covers non-SGR/non-hyperlink ansi escapes', () => {
   );
 });
 
-test('#39, normalizes newlines', () => {
+test('normalizes CRLF newlines', () => {
   assert.equal(
     wrapAnsi('foobar\r\nfoobar\r\nfoobar\nfoobar', 3, {hard: true}),
     'foo\nbar\nfoo\nbar\nfoo\nbar\nfoo\nbar'
