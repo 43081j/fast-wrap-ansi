@@ -47,5 +47,8 @@
   },
   "dependencies": {
     "fast-string-width": "^3.0.2"
+  },
+  "allowScripts": {
+    "fsevents@2.3.3": true
   }
 }

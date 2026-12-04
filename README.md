@@ -2,8 +2,7 @@
 
 Wordwrap a string, taking ANSI escape codes into account.
 
-A fast, light fork of the `wrap-ansi` package.
-
+Originally a fork of the `wrap-ansi` package, but rewritten with performance in mind.
 
 ## Install
 
