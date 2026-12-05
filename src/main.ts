@@ -35,7 +35,10 @@ const wrapAnsiCode = (code: number): string =>
 const wrapAnsiHyperlink = (url: string): string =>
   `${ESC}${ANSI_ESCAPE_LINK}${url}${ANSI_ESCAPE_BELL}`;
 
-const segmenter = new Intl.Segmenter();
+// TODO (jg): one day just expect `Intl.Segmenter` to exist
+const hasSegmenter =
+  typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function';
+const segmenter = hasSegmenter ? new Intl.Segmenter() : undefined;
 const NON_ASCII_REGEX = /\P{ASCII}/u;
 
 const wrapWord = (rows: string[], word: string, columns: number) => {
@@ -43,7 +46,7 @@ const wrapWord = (rows: string[], word: string, columns: number) => {
   // start of a new row (issue #124). ASCII-only words keep the code point
   // iterator, so the common path stays unchanged.
   const characters = (
-    NON_ASCII_REGEX.test(word)
+    segmenter && NON_ASCII_REGEX.test(word)
       ? Array.from(segmenter.segment(word), (segment) => segment.segment)
       : word
   )[Symbol.iterator]();
@@ -107,7 +110,17 @@ const wrapWord = (rows: string[], word: string, columns: number) => {
   }
 };
 
+const NON_PRINTABLE_ASCII_REGEX = /[^\x20-\x7E]/;
+
 const stringVisibleTrimSpacesRight = (string: string): string => {
+  if (!NON_PRINTABLE_ASCII_REGEX.test(string)) {
+    let end = string.length;
+    while (end && string.charCodeAt(end - 1) === 32) {
+      end--;
+    }
+    return end === string.length ? string : string.slice(0, end);
+  }
+
   const words = string.split(' ');
   let last = words.length;
 
