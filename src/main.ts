@@ -231,8 +231,7 @@ const exec = (
 
   const preString = rows.join('\n');
 
-  // Without ESC or CSI no code or link can be open, so nothing is closed or
-  // reopened and the joined rows are the result.
+  // Early return if there are no escapes to process
   if (!preString.includes(ESC) && !preString.includes(CSI)) {
     return preString;
   }
