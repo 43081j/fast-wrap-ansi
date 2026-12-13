@@ -230,6 +230,12 @@ const exec = (
   }
 
   const preString = rows.join('\n');
+
+  // Early return if there are no escapes to process
+  if (!preString.includes(ESC) && !preString.includes(CSI)) {
+    return preString;
+  }
+
   const length = preString.length;
 
   const close = () => {
