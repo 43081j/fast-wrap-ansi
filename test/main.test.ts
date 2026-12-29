@@ -314,3 +314,99 @@ test('keeps emoji sequences whole when wrapping', () => {
     'ab\u{1F44B}\u{1F3FD}c\nd'
   );
 });
+
+test('keeps a combining mark with the space it attaches to', () => {
+  // A mark written after a space is part of the space's cluster, so the row
+  // break goes after it, not between the two: it used to be left alone on the
+  // next row.
+  assert.equal(
+    wrapAnsi('한q\u0323x\u00E9 \u0323x', 6, {hard: true, trim: false}),
+    '한q\u0323x\u00E9 \u0323\nx'
+  );
+  assert.equal(
+    wrapAnsi('한q\u0323x\u00E9 \u0323x', 6, {hard: true}),
+    '한q\u0323x\u00E9\nx'
+  );
+  assert.equal(
+    wrapAnsi('aae\u0301 \u0301ya', 2, {hard: true, trim: false}),
+    'aa\n\u00E9 \u0301\nya'
+  );
+  assert.equal(
+    wrapAnsi('aae\u0301 \u0301ya', 2, {hard: true}),
+    'aa\n\u00E9\nya'
+  );
+  assert.equal(
+    wrapAnsi('a \u0301 b', 2, {hard: true, trim: false}),
+    'a \u0301\n b'
+  );
+});
+
+test('wraps the grapheme clusters of random text without splitting one', () => {
+  const segmenter = new Intl.Segmenter(undefined, {granularity: 'grapheme'});
+  const graphemes = (string: string): string[] =>
+    [...segmenter.segment(string)].map(({segment}) => segment);
+
+  const pieces = [
+    'a',
+    'q\u0323',
+    '한',
+    ' ',
+    ' \u0301',
+    '\u001B[31m',
+    '\u001B[39m'
+  ];
+  let seed = 42;
+  const random = (mod: number): number => {
+    seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+    return seed % mod;
+  };
+
+  for (let run = 0; run < 1000; run++) {
+    let input = '';
+    const length = 1 + random(8);
+    for (let index = 0; index < length; index++) {
+      input += pieces[random(pieces.length)] as string;
+    }
+
+    const columns = 2 + random(9);
+    const result = wrapAnsi(input, columns, {hard: true, trim: false});
+
+    assert.deepEqual(
+      graphemes(stripVTControlCharacters(result).split('\n').join('')),
+      graphemes(stripVTControlCharacters(input))
+    );
+  }
+});
+
+test('normalizes the visible text only, leaving escape sequences alone', () => {
+  // The mark sits right after the `m` of the close code: normalizing it with
+  // that `m` composes the two, and the escape is no longer read back as one.
+  assert.equal(
+    wrapAnsi('\u001B[1ma\u001B[22m\u0323a', 1),
+    '\u001B[1ma\u001B[22m\u0323a'
+  );
+  assert.equal(
+    wrapAnsi('\u001B[1maa\u001B[22m\u0323a', 1, {hard: true}),
+    '\u001B[1ma\u001B[22m\n\u001B[1ma\u001B[22m\u0323\na'
+  );
+  // The visible text itself is still normalized
+  assert.equal(wrapAnsi('a\u0301b', 1, {hard: true}), '\u00E1\nb');
+});
+
+test('wraps OSC-8 hyperlinks terminated with ST', () => {
+  const open = '\u001B]8;;https://example.com/\u001B\\';
+  const close = '\u001B]8;;\u001B\\';
+
+  assert.equal(
+    wrapAnsi(`${open}abcdefgh${close}`, 4, {hard: true}),
+    `${open}abcd${close}\n${open}efgh${close}`
+  );
+  assert.equal(
+    wrapAnsi(`${open}abcdefgh${close}`, 4, {wordWrap: false}),
+    `${open}abcd${close}\n${open}efgh${close}`
+  );
+  assert.equal(
+    wrapAnsi(`${open}abc${close}`, 4, {hard: true}),
+    `${open}abc${close}`
+  );
+});
