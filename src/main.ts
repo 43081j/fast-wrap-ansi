@@ -3,16 +3,21 @@ import stringWidth from 'fast-string-width';
 const ESC = '\x1B';
 const CSI = '\x9B';
 
+const ESC_CODE = 0x1b;
+const CSI_CODE = 0x9b;
+const BELL_CODE = 0x07;
+const ST_CODE = 0x9c;
+const BACKSLASH_CODE = 0x5c;
+const OPEN_BRACKET_CODE = 0x5b;
+const CLOSE_BRACKET_CODE = 0x5d;
+const SGR_TERMINATOR_CODE = 0x6d;
+
 const END_CODE = 39;
-const ANSI_ESCAPE_BELL = '\u0007';
 const ANSI_CSI = '[';
 const ANSI_OSC = ']';
 const ANSI_SGR_TERMINATOR = 'm';
-const ANSI_ESCAPE_LINK = `${ANSI_OSC}8;;`;
-const GROUP_REGEX = new RegExp(
-  `(?:\\${ANSI_CSI}(?<code>\\d+)m|\\${ANSI_ESCAPE_LINK}(?<uri>[^${ANSI_ESCAPE_BELL}]*)${ANSI_ESCAPE_BELL})`,
-  'y'
-);
+const OSC8_INTRODUCER = `${ESC}${ANSI_OSC}8;`;
+const ANSI_ESCAPE_ST = `${ESC}\\`;
 const ESC_REGEX = new RegExp(`[${ESC}${CSI}\n]`, 'g');
 
 const getClosingCode = (openingCode: number): number | undefined => {
@@ -32,85 +37,274 @@ const getClosingCode = (openingCode: number): number | undefined => {
 
 const wrapAnsiCode = (code: number): string =>
   `${ESC}${ANSI_CSI}${code}${ANSI_SGR_TERMINATOR}`;
-const wrapAnsiHyperlink = (url: string): string =>
-  `${ESC}${ANSI_ESCAPE_LINK}${url}${ANSI_ESCAPE_BELL}`;
+
+/**
+ * Index just past the CSI sequence whose bytes start at `start`: parameter
+ * bytes, intermediate bytes, then one final byte. `-1` when it is truncated.
+ */
+const csiEnd = (string: string, start: number): number => {
+  let index = start;
+
+  while (index < string.length) {
+    const code = string.charCodeAt(index);
+    if (code < 0x20 || code > 0x3f) break;
+    index++;
+  }
+
+  const code = string.charCodeAt(index);
+  return code >= 0x40 && code <= 0x7e ? index + 1 : -1;
+};
+
+/**
+ * Index just past the escape sequence starting at `index`, or `-1` when a
+ * visible character sits there. Recognises CSI sequences (SGR colors, cursor
+ * moves), OSC sequences (an OSC-8 hyperlink, terminated by BEL, by the
+ * two-character `ESC \` or by the 8-bit ST) and the two-character escapes.
+ */
+const escapeEnd = (string: string, index: number): number => {
+  const code = string.charCodeAt(index);
+  if (code === CSI_CODE) return csiEnd(string, index + 1);
+  if (code !== ESC_CODE) return -1;
+
+  const introducer = string.charCodeAt(index + 1);
+  if (introducer === OPEN_BRACKET_CODE) return csiEnd(string, index + 2);
+
+  if (introducer === CLOSE_BRACKET_CODE) {
+    for (let cursor = index + 2; cursor < string.length; cursor++) {
+      const oscCode = string.charCodeAt(cursor);
+      if (oscCode === BELL_CODE || oscCode === ST_CODE) return cursor + 1;
+      if (
+        oscCode === ESC_CODE &&
+        string.charCodeAt(cursor + 1) === BACKSLASH_CODE
+      ) {
+        return cursor + 2;
+      }
+    }
+    return -1;
+  }
+
+  return introducer >= 0x40 && introducer <= 0x5f ? index + 2 : -1;
+};
+
+/**
+ * Normalizes the visible text of a line, one run of text at a time: a
+ * combining mark is never composed with the last byte of the escape sequence
+ * written before it, which would turn that sequence into one neither a
+ * terminal nor a stripper reads back.
+ */
+const normalizeVisible = (string: string): string => {
+  let result = '';
+  let visibleStart = 0;
+  let search = 0;
+
+  for (;;) {
+    ESC_REGEX.lastIndex = search;
+    const special = ESC_REGEX.exec(string);
+
+    if (special === null) break;
+
+    const index = special.index;
+    const end = escapeEnd(string, index);
+
+    if (end === -1) {
+      // No escape after all: the byte is visible text.
+      search = index + 1;
+      continue;
+    }
+
+    if (index > visibleStart) {
+      result += string.slice(visibleStart, index).normalize();
+    }
+
+    result += string.slice(index, end);
+    visibleStart = end;
+    search = end;
+  }
+
+  if (visibleStart === 0) {
+    return string.normalize();
+  }
+
+  return result + string.slice(visibleStart).normalize();
+};
 
 // TODO (jg): one day just expect `Intl.Segmenter` to exist
-const hasSegmenter =
-  typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function';
-const segmenter = hasSegmenter ? new Intl.Segmenter() : undefined;
+const segmenter =
+  typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function'
+    ? new Intl.Segmenter()
+    : undefined;
 const NON_ASCII_REGEX = /\P{ASCII}/u;
+const NON_PRINTABLE_ASCII_REGEX = /[^\x20-\x7E]/;
+
+/**
+ * One grapheme cluster of the visible text: the bytes it was written with
+ * (escapes inside and around it included), its visible text and its width.
+ */
+interface Cluster {
+  raw: string;
+  text: string;
+  width: number;
+  /** How many bytes of `raw` are escapes written before the cluster. */
+  lead: number;
+}
+
+/**
+ * The grapheme clusters of `string`, escapes carried along. A cluster is never
+ * split, so a combining mark stays with the base it modifies and no row break
+ * can strand it. ASCII keeps the cheap path: a byte is a whole cluster there.
+ */
+const clustersOf = (string: string): Cluster[] => {
+  let visible = '';
+  const starts: number[] = [];
+  const characters: number[] = [];
+  let lead = 0;
+
+  for (let index = 0; index < string.length;) {
+    const end = escapeEnd(string, index);
+
+    if (end !== -1) {
+      index = end;
+      continue;
+    }
+
+    starts.push(lead);
+    characters.push(index);
+    visible += string[index];
+    index++;
+    lead = index;
+  }
+
+  if (visible.length === 0) {
+    return [{raw: string, text: '', width: 0, lead: 0}];
+  }
+
+  // The escapes written after the last character belong to no cluster: a
+  // separator the trim drops must not take them with it.
+  const lastVisibleEnd = lead;
+
+  const cluster = (from: number, to: number): Cluster => {
+    const start = starts[from] ?? 0;
+    const end = to < visible.length ? (starts[to] ?? 0) : lastVisibleEnd;
+    const text = visible.slice(from, to);
+
+    return {
+      raw: string.slice(start, end),
+      text,
+      width: stringWidth(text),
+      lead: (characters[from] ?? start) - start
+    };
+  };
+
+  const clusters: Cluster[] = [];
+
+  if (!NON_ASCII_REGEX.test(visible)) {
+    for (let index = 0; index < visible.length; index++) {
+      clusters.push(cluster(index, index + 1));
+    }
+  } else if (segmenter === undefined) {
+    // Without `Intl`, a code point is the best cluster there is.
+    for (let index = 0; index < visible.length;) {
+      const length = (visible.codePointAt(index) as number) > 0xffff ? 2 : 1;
+      clusters.push(cluster(index, index + length));
+      index += length;
+    }
+  } else {
+    for (const {index, segment} of segmenter.segment(visible)) {
+      clusters.push(cluster(index, index + segment.length));
+    }
+  }
+
+  if (lastVisibleEnd < string.length) {
+    clusters.push({
+      raw: string.slice(lastVisibleEnd),
+      text: '',
+      width: 0,
+      lead: 0
+    });
+  }
+
+  return clusters;
+};
+
+interface Word {
+  separator: string;
+  separatorWidth: number;
+  word: string;
+}
+
+/**
+ * Splits a line on its spaces the way `string.split(' ')` does, except that a
+ * space a combining mark attaches to is part of the cluster it starts: the
+ * separator then carries the mark, rather than leaving it to the word the
+ * separator precedes.
+ */
+const splitWords = (line: string): Word[] => {
+  if (!NON_ASCII_REGEX.test(line)) {
+    return line.split(' ').map((word, index) => ({
+      separator: index === 0 ? '' : ' ',
+      separatorWidth: index === 0 ? 0 : 1,
+      word
+    }));
+  }
+
+  const words: Word[] = [];
+  let separator = '';
+  let separatorWidth = 0;
+  let word = '';
+
+  for (const {raw, text, width, lead} of clustersOf(line)) {
+    if (text.startsWith(' ')) {
+      // Escapes written before the space stay with the word before it, the
+      // way `string.split(' ')` leaves them, so a dropped separator never
+      // takes a style or a link with it.
+      word += raw.slice(0, lead);
+      words.push({separator, separatorWidth, word});
+      separator = raw.slice(lead);
+      separatorWidth = width;
+      word = '';
+    } else {
+      word += raw;
+    }
+  }
+
+  words.push({separator, separatorWidth, word});
+
+  return words;
+};
 
 const wrapWord = (rows: string[], word: string, columns: number) => {
-  // Iterate grapheme clusters, so a combining mark is never pushed to the
-  // start of a new row (issue #124). ASCII-only words keep the code point
-  // iterator, so the common path stays unchanged.
-  const characters = (
-    segmenter && NON_ASCII_REGEX.test(word)
-      ? Array.from(segmenter.segment(word), (segment) => segment.segment)
-      : word
-  )[Symbol.iterator]();
+  // A byte of printable ASCII is a whole cluster, and no escape rides along:
+  // walk the bytes without building any cluster.
+  const plain = !NON_PRINTABLE_ASCII_REGEX.test(word);
+  const clusters = plain ? null : clustersOf(word);
+  const length = clusters === null ? word.length : clusters.length;
 
-  let isInsideEscape = false;
-  let isInsideLinkEscape = false;
-  let lastRow = rows.at(-1);
-  let visible = lastRow === undefined ? 0 : stringWidth(lastRow);
-  let currentCharacter = characters.next();
-  let nextCharacter = characters.next();
-  let rawCharacterIndex = 0;
+  let visible = stringWidth(rows.at(-1) ?? '');
 
-  while (!currentCharacter.done) {
-    const character = currentCharacter.value;
-    const characterLength = stringWidth(character);
+  for (let index = 0; index < length; index++) {
+    const raw = clusters === null ? word[index] : clusters[index].raw;
+    const width = clusters === null ? 1 : clusters[index].width;
 
-    if (visible + characterLength <= columns) {
-      rows[rows.length - 1] += character;
+    if (visible + width <= columns) {
+      rows[rows.length - 1] += raw;
     } else {
-      rows.push(character);
+      rows.push(raw);
       visible = 0;
     }
 
-    if (character === ESC || character === CSI) {
-      isInsideEscape = true;
+    visible += width;
 
-      isInsideLinkEscape = word.startsWith(
-        ANSI_ESCAPE_LINK,
-        rawCharacterIndex + 1
-      );
+    if (visible === columns && index < length - 1) {
+      rows.push('');
+      visible = 0;
     }
-
-    if (isInsideEscape) {
-      if (isInsideLinkEscape) {
-        if (character === ANSI_ESCAPE_BELL) {
-          isInsideEscape = false;
-          isInsideLinkEscape = false;
-        }
-        // A cluster can start with the terminator when a combining mark
-        // follows an SGR escape, e.g. 'm' + U+0E31
-      } else if (character[0] === ANSI_SGR_TERMINATOR) {
-        isInsideEscape = false;
-      }
-    } else {
-      visible += characterLength;
-
-      if (visible === columns && !nextCharacter.done) {
-        rows.push('');
-        visible = 0;
-      }
-    }
-
-    currentCharacter = nextCharacter;
-    nextCharacter = characters.next();
-    rawCharacterIndex += character.length;
   }
 
-  lastRow = rows.at(-1);
+  const lastRow = rows.at(-1);
   if (!visible && lastRow !== undefined && lastRow.length && rows.length > 1) {
     rows[rows.length - 2] += rows.pop();
   }
 };
-
-const NON_PRINTABLE_ASCII_REGEX = /[^\x20-\x7E]/;
 
 const stringVisibleTrimSpacesRight = (string: string): string => {
   if (!NON_PRINTABLE_ASCII_REGEX.test(string)) {
@@ -121,11 +315,11 @@ const stringVisibleTrimSpacesRight = (string: string): string => {
     return end === string.length ? string : string.slice(0, end);
   }
 
-  const words = string.split(' ');
+  const words = splitWords(string);
   let last = words.length;
 
   while (last) {
-    if (stringWidth(words[last - 1])) {
+    if (stringWidth((words[last - 1] as Word).word)) {
       break;
     }
 
@@ -136,7 +330,15 @@ const stringVisibleTrimSpacesRight = (string: string): string => {
     return string;
   }
 
-  return words.slice(0, last).join(' ') + words.slice(last).join('');
+  let result = '';
+
+  for (let index = 0; index < words.length; index++) {
+    const {separator, word} = words[index] as Word;
+    // A separator the trim drops goes away with the mark it carries.
+    result += index < last ? separator + word : word;
+  }
+
+  return result;
 };
 
 export interface Options {
@@ -144,6 +346,60 @@ export interface Options {
   wordWrap?: boolean;
   hard?: boolean;
 }
+
+/**
+ * The code an SGR escape sets, when it sets one: `31` for `\x1B[31m`. An
+ * escape with parameters (`\x1B[1;31m`) or another final byte (`\x1B[1D`)
+ * sets none, and leaves the code rows are closed and reopened with alone.
+ */
+const sgrCode = (raw: string): number | undefined => {
+  let start: number;
+
+  if (raw.charCodeAt(0) === CSI_CODE) start = 1;
+  else if (raw.charCodeAt(1) === OPEN_BRACKET_CODE) start = 2;
+  else return undefined;
+
+  if (
+    raw.length < start + 2 ||
+    raw.charCodeAt(raw.length - 1) !== SGR_TERMINATOR_CODE
+  ) {
+    return undefined;
+  }
+
+  const params = raw.slice(start, -1);
+
+  return /^\d+$/.test(params) ? Number.parseFloat(params) : undefined;
+};
+
+interface Link {
+  url: string;
+  /** The bytes that (re)open the link, as they were written. */
+  open: string;
+  /** The bytes that close it again, with the terminator it was written with. */
+  close: string;
+}
+
+/** The OSC-8 hyperlink an escape opens, or closes when its URL is empty. */
+const linkOf = (raw: string): Link | undefined => {
+  if (!raw.startsWith(OSC8_INTRODUCER)) return undefined;
+
+  const terminator = raw.endsWith(ANSI_ESCAPE_ST)
+    ? ANSI_ESCAPE_ST
+    : raw.slice(-1);
+  const body = raw.slice(
+    OSC8_INTRODUCER.length,
+    raw.length - terminator.length
+  );
+  const separator = body.indexOf(';');
+
+  if (separator === -1) return undefined;
+
+  return {
+    url: body.slice(separator + 1),
+    open: raw,
+    close: `${OSC8_INTRODUCER}${body.slice(0, separator)};${terminator}`
+  };
+};
 
 const exec = (
   string: string,
@@ -156,14 +412,14 @@ const exec = (
 
   let returnValue = '';
   let escapeCode: number | undefined;
-  let escapeUrl: string | undefined;
+  let escapeLink: Link | undefined;
 
-  const words = string.split(' ');
+  const words = splitWords(normalizeVisible(string));
   let rows = [''];
   let rowLength = 0;
 
   for (let index = 0; index < words.length; index++) {
-    const word = words[index];
+    const {separator, separatorWidth, word} = words[index] as Word;
 
     if (options.trim !== false) {
       const row = rows.at(-1) ?? '';
@@ -184,8 +440,8 @@ const exec = (
       }
 
       if (rowLength || options.trim === false) {
-        rows[rows.length - 1] += ' ';
-        rowLength++;
+        rows[rows.length - 1] += separator;
+        rowLength += separatorWidth;
       }
     }
 
@@ -239,8 +495,8 @@ const exec = (
   const length = preString.length;
 
   const close = () => {
-    if (escapeUrl) {
-      returnValue += wrapAnsiHyperlink('');
+    if (escapeLink) {
+      returnValue += escapeLink.close;
     }
 
     const closingCode = escapeCode ? getClosingCode(escapeCode) : undefined;
@@ -254,8 +510,8 @@ const exec = (
       returnValue += wrapAnsiCode(escapeCode);
     }
 
-    if (escapeUrl) {
-      returnValue += wrapAnsiHyperlink(escapeUrl);
+    if (escapeLink) {
+      returnValue += escapeLink.open;
     }
   };
 
@@ -279,9 +535,10 @@ const exec = (
     }
 
     const character = preString[index];
-    returnValue += character;
 
     if (character === '\n') {
+      returnValue += character;
+
       if (preString[index + 1] === '\n') {
         close();
       } else {
@@ -292,30 +549,34 @@ const exec = (
       continue;
     }
 
-    // ESC or CSI
-    let end = index;
-    GROUP_REGEX.lastIndex = index + 1;
-    const groupsResult = GROUP_REGEX.exec(preString);
+    // ESC or CSI: the whole sequence goes out as it was written, and what it
+    // does to the style the next row reopens is read from its bytes.
+    const end = escapeEnd(preString, index);
 
-    if (groupsResult) {
-      const groups = groupsResult.groups;
-
-      if (groups?.code !== undefined) {
-        const code = Number.parseFloat(groups.code);
-        escapeCode = code === END_CODE ? undefined : code;
-      } else if (groups?.uri !== undefined) {
-        escapeUrl = groups.uri.length === 0 ? undefined : groups.uri;
-      }
-
-      returnValue += groupsResult[0];
-      end += groupsResult[0].length;
+    if (end === -1) {
+      returnValue += character;
+      i = index + 1;
+      continue;
     }
 
-    if (preString[end + 1] === '\n') {
+    const raw = preString.slice(index, end);
+    const code = sgrCode(raw);
+    if (code !== undefined) {
+      escapeCode = code === END_CODE ? undefined : code;
+    } else {
+      const link = linkOf(raw);
+      if (link !== undefined) {
+        escapeLink = link.url.length === 0 ? undefined : link;
+      }
+    }
+
+    returnValue += raw;
+
+    if (preString[end] === '\n') {
       close();
     }
 
-    i = end + 1;
+    i = end;
   }
 
   return returnValue;
@@ -325,7 +586,6 @@ const CRLF_OR_LF = /\r?\n/;
 
 export function wrapAnsi(string: string, columns: number, options?: Options) {
   return String(string)
-    .normalize()
     .split(CRLF_OR_LF)
     .map((line) => exec(line, columns, options))
     .join('\n');
