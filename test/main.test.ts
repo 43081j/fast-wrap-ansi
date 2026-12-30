@@ -258,6 +258,19 @@ test('wraps hyperlinks, preserving them on each line', () => {
   );
 });
 
+test('wraps ST-terminated hyperlinks using BEL at inserted breaks', () => {
+  const open = '\u001B]8;;https://example.com/';
+  const close = '\u001B]8;;';
+  const st = '\u001B\\';
+  const bel = '\u0007';
+  const input = `${open}${st}abcdefgh${close}${st}`;
+  const expected = `${open}${st}abcd${close}${bel}\n${open}${bel}efgh${close}${st}`;
+
+  assert.equal(wrapAnsi(input, 4, {hard: true}), expected);
+  assert.equal(wrapAnsi(input, 4, {wordWrap: false}), expected);
+  assert.equal(wrapAnsi(input, 8, {hard: true}), input);
+});
+
 test('covers non-SGR/non-hyperlink ansi escapes', () => {
   assert.equal(
     wrapAnsi('Hello, \u001B[1D World!', 8),
