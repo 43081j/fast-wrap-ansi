@@ -10,7 +10,7 @@ const ANSI_OSC = ']';
 const ANSI_SGR_TERMINATOR = 'm';
 const ANSI_ESCAPE_LINK = `${ANSI_OSC}8;;`;
 const GROUP_REGEX = new RegExp(
-  `(?:\\${ANSI_CSI}(?<code>\\d+)m|\\${ANSI_ESCAPE_LINK}(?<uri>[^${ANSI_ESCAPE_BELL}]*)${ANSI_ESCAPE_BELL})`,
+  `(?:\\${ANSI_CSI}(?<code>\\d+)m|\\${ANSI_ESCAPE_LINK}(?<uri>[^${ANSI_ESCAPE_BELL}${ESC}]*)(?:${ANSI_ESCAPE_BELL}|${ESC}\\\\))`,
   'y'
 );
 const ESC_REGEX = new RegExp(`[${ESC}${CSI}\n]`, 'g');
@@ -61,7 +61,7 @@ const wrapWord = (rows: string[], word: string, columns: number) => {
   for (const character of characters) {
     const charLength = character.length;
 
-    if (character === ESC || character === CSI) {
+    if (!isInsideLinkEscape && (character === ESC || character === CSI)) {
       isInsideEscape = true;
 
       isInsideLinkEscape = word.startsWith(
@@ -72,7 +72,10 @@ const wrapWord = (rows: string[], word: string, columns: number) => {
 
     if (isInsideEscape) {
       if (isInsideLinkEscape) {
-        if (character === ANSI_ESCAPE_BELL) {
+        if (
+          character === ANSI_ESCAPE_BELL ||
+          (character[0] === '\\' && word[rawCharacterIndex - 1] === ESC)
+        ) {
           isInsideEscape = false;
           isInsideLinkEscape = false;
         }
