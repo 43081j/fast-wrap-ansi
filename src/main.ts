@@ -45,30 +45,21 @@ const wrapWord = (rows: string[], word: string, columns: number) => {
   // Iterate grapheme clusters, so a combining mark is never pushed to the
   // start of a new row (issue #124). ASCII-only words keep the code point
   // iterator, so the common path stays unchanged.
-  const characters = (
+  const characters =
     segmenter && NON_ASCII_REGEX.test(word)
       ? Array.from(segmenter.segment(word), (segment) => segment.segment)
-      : word
-  )[Symbol.iterator]();
+      : word;
 
   let isInsideEscape = false;
   let isInsideLinkEscape = false;
-  let lastRow = rows.at(-1);
-  let visible = lastRow === undefined ? 0 : stringWidth(lastRow);
-  let currentCharacter = characters.next();
-  let nextCharacter = characters.next();
+  const lastRow = rows.at(-1);
+  let visible = lastRow ? stringWidth(lastRow) : 0;
   let rawCharacterIndex = 0;
+  let rowStart = 0;
+  let graphemeEnd = 0;
 
-  while (!currentCharacter.done) {
-    const character = currentCharacter.value;
-    const characterLength = stringWidth(character);
-
-    if (visible + characterLength <= columns) {
-      rows[rows.length - 1] += character;
-    } else {
-      rows.push(character);
-      visible = 0;
-    }
+  for (const character of characters) {
+    const charLength = character.length;
 
     if (character === ESC || character === CSI) {
       isInsideEscape = true;
@@ -85,29 +76,28 @@ const wrapWord = (rows: string[], word: string, columns: number) => {
           isInsideEscape = false;
           isInsideLinkEscape = false;
         }
-        // A cluster can start with the terminator when a combining mark
-        // follows an SGR escape, e.g. 'm' + U+0E31
       } else if (character[0] === ANSI_SGR_TERMINATOR) {
         isInsideEscape = false;
+        if (charLength > 1) {
+          graphemeEnd = rawCharacterIndex + charLength;
+        }
       }
     } else {
-      visible += characterLength;
-
-      if (visible === columns && !nextCharacter.done) {
+      const width = stringWidth(character);
+      if (width && visible + width > columns) {
+        const end = visible === columns ? graphemeEnd : rawCharacterIndex;
+        rows[rows.length - 1] += word.slice(rowStart, end);
         rows.push('');
+        rowStart = end;
         visible = 0;
       }
+      visible += width;
+      graphemeEnd = rawCharacterIndex + charLength;
     }
 
-    currentCharacter = nextCharacter;
-    nextCharacter = characters.next();
-    rawCharacterIndex += character.length;
+    rawCharacterIndex += charLength;
   }
-
-  lastRow = rows.at(-1);
-  if (!visible && lastRow !== undefined && lastRow.length && rows.length > 1) {
-    rows[rows.length - 2] += rows.pop();
-  }
+  rows[rows.length - 1] += word.slice(rowStart);
 };
 
 const NON_PRINTABLE_ASCII_REGEX = /[^\x20-\x7E]/;
@@ -334,7 +324,6 @@ const CRLF_OR_LF = /\r?\n/;
 
 export function wrapAnsi(string: string, columns: number, options?: Options) {
   return String(string)
-    .normalize()
     .split(CRLF_OR_LF)
     .map((line) => exec(line, columns, options))
     .join('\n');
