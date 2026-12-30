@@ -285,16 +285,32 @@ test('does not move a combining mark to the start of the next line', () => {
   assert.equal(wrapAnsi('नमस्ते', 3, {hard: true}), 'नम\nस्ते');
 });
 
-test('keeps a decomposed sequence whole after NFC normalization', () => {
-  // U+FB1D decomposes to U+05D9 + U+05B4 during normalization, so the
-  // wrap boundary used to fall between the base letter and its point
-  assert.equal(wrapAnsi('!!!!\uFB1D!', 5, {hard: true}), '!!!!\u05D9\u05B4\n!');
-  // No precomposed form exists for these combining marks either. NFC also
-  // reorders them by canonical combining class (U+0323 before U+0301)
+test('wraps whole graphemes without normalizing them', () => {
+  for (const grapheme of [
+    '\uFB1D',
+    '\u05D9\u05B4',
+    'q\u0301\u0323',
+    'e\u0301'
+  ]) {
+    assert.equal(
+      wrapAnsi(`abcd${grapheme}x`, 5, {hard: true}),
+      `abcd${grapheme}\nx`
+    );
+  }
+});
+
+test('preserves a combining mark after an ANSI escape', () => {
+  const input = '\u001B[1ma\u001B[22m\u0323a';
+  assert.equal(wrapAnsi(input, 1), input);
   assert.equal(
-    wrapAnsi('abcdq\u0301\u0323x', 5, {hard: true}),
-    'abcdq\u0323\u0301\nx'
+    wrapAnsi('\u001B[1maa\u001B[22m\u0323a', 1, {hard: true}),
+    '\u001B[1ma\u001B[22m\n\u001B[1ma\u001B[22m\u0323\na'
   );
+});
+
+test('keeps an opening escape with the next row at a hard break', () => {
+  const styled = '\u001B[1mb\u001B[22m';
+  assert.equal(wrapAnsi(`a${styled}`, 1, {hard: true}), `a\n${styled}`);
 });
 
 test('keeps emoji sequences whole when wrapping', () => {
