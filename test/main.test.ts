@@ -314,3 +314,9 @@ test('keeps emoji sequences whole when wrapping', () => {
     'ab\u{1F44B}\u{1F3FD}c\nd'
   );
 });
+
+test('wraps and trims a space together with its combining mark', () => {
+  const input = 'ab \u0300cd';
+  assert.equal(wrapAnsi(input, 3, {trim: false}), 'ab \u0300\ncd');
+  assert.equal(wrapAnsi(input, 3), 'ab\ncd');
+});

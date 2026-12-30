@@ -112,6 +112,8 @@ const wrapWord = (rows: string[], word: string, columns: number) => {
 
 const NON_PRINTABLE_ASCII_REGEX = /[^\x20-\x7E]/;
 
+const LEADING_MARKS = /^\p{M}+/u;
+
 const stringVisibleTrimSpacesRight = (string: string): string => {
   if (!NON_PRINTABLE_ASCII_REGEX.test(string)) {
     let end = string.length;
@@ -130,6 +132,9 @@ const stringVisibleTrimSpacesRight = (string: string): string => {
     }
 
     last--;
+    if (last > 0 && words[last].charCodeAt(0) >= 0x300) {
+      words[last] = words[last].replace(LEADING_MARKS, '');
+    }
   }
 
   if (last === words.length) {
@@ -163,7 +168,7 @@ const exec = (
   let rowLength = 0;
 
   for (let index = 0; index < words.length; index++) {
-    const word = words[index];
+    let word = words[index];
 
     if (options.trim !== false) {
       const row = rows.at(-1) ?? '';
@@ -183,8 +188,12 @@ const exec = (
         rowLength = 0;
       }
 
+      const marks =
+        word.charCodeAt(0) >= 0x300 ? LEADING_MARKS.exec(word)?.[0] : undefined;
+      if (marks) word = word.slice(marks.length);
+
       if (rowLength || options.trim === false) {
-        rows[rows.length - 1] += ' ';
+        rows[rows.length - 1] += marks ? ' ' + marks : ' ';
         rowLength++;
       }
     }
